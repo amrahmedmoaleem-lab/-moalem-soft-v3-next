@@ -31,11 +31,36 @@ jobs:
             throw "MoalemSoft.csproj was not found in the expected source folder."
           }
 
-      - name: Apply isolated history fixes
+      - name: Apply isolated database and history fixes
         shell: pwsh
         run: |
           $path = "source/moalem_soft_windows/Program.cs"
           $code = [System.IO.File]::ReadAllText($path)
+
+          $oldQuery = @'
+          using var r=cmd.ExecuteReader(); var t=new DataTable(); t.Load(r); return t;
+          '@.Trim()
+          $newQuery = @'
+          using var r=cmd.ExecuteReader();
+          var t=new DataTable();
+          for(int i=0;i<r.FieldCount;i++)
+          {
+              var name=r.GetName(i);
+              var uniqueName=name;
+              var suffix=1;
+              while(t.Columns.Contains(uniqueName)) uniqueName=$"{name}_{suffix++}";
+              t.Columns.Add(uniqueName,r.GetFieldType(i));
+          }
+          while(r.Read())
+          {
+              var values=new object[r.FieldCount];
+              r.GetValues(values);
+              t.Rows.Add(values);
+          }
+          return t;
+          '@.Trim()
+          if (!$code.Contains($oldQuery)) { throw "Could not locate the database query loader; no source changes were applied." }
+          $code = $code.Replace($oldQuery, $newQuery)
 
           $oldYear = 'foreach(DataRow r in years.Rows)y.Items.Add(r["y"].ToString());'
           $newYear = 'foreach(DataRow r in years.Rows){var yearValue=Convert.ToString(r["y"]);if(!string.IsNullOrWhiteSpace(yearValue))y.Items.Add(yearValue);}'
@@ -52,8 +77,10 @@ jobs:
           $code = $code.Replace($oldTotals, $newTotals)
 
           [System.IO.File]::WriteAllText($path, $code, [System.Text.UTF8Encoding]::new($false))
-          if (!$code.Contains("f.year.Text,f.month.Text,term")) { throw "History filter patch verification failed." }
-          Write-Host "Applied and verified isolated history fixes."
+          if ($code.Contains("t.Load(r)") -or !$code.Contains("while(r.Read())") -or !$code.Contains("f.year.Text,f.month.Text,term")) {
+            throw "Database/history patch verification failed."
+          }
+          Write-Host "Applied and verified isolated database and history fixes."
 
       - name: Set up .NET 8
         uses: actions/setup-dotnet@v4
@@ -71,7 +98,7 @@ jobs:
       - name: Upload Windows EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MoalemSoft-V3-Windows-x64-fixed-history
+          name: MoalemSoft-V3-Windows-x64-fixed-database-history
           path: publish/**
           if-no-files-found: error
           retention-days: 14
