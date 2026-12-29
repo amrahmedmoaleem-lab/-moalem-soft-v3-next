@@ -31,6 +31,30 @@ jobs:
             throw "MoalemSoft.csproj was not found in the expected source folder."
           }
 
+      - name: Apply isolated history fixes
+        shell: pwsh
+        run: |
+          $path = "source/moalem_soft_windows/Program.cs"
+          $code = [System.IO.File]::ReadAllText($path)
+
+          $oldYear = 'foreach(DataRow r in years.Rows)y.Items.Add(r["y"].ToString());'
+          $newYear = 'foreach(DataRow r in years.Rows){var yearValue=Convert.ToString(r["y"]);if(!string.IsNullOrWhiteSpace(yearValue))y.Items.Add(yearValue);}'
+          if (!$code.Contains($oldYear)) { throw "Could not locate the expected year-filter code; no source changes were applied." }
+          $code = $code.Replace($oldYear, $newYear)
+
+          $oldTotals = @'
+          totals.DataSource=Db.Query("SELECT COALESCE(m.name,'صنف غير معروف') medicine,sum(i.quantity) total FROM purchase_items i LEFT JOIN purchases p ON p.id=i.purchase_id LEFT JOIN medicines m ON m.id=i.medicine_id LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE (COALESCE(m.name,'') LIKE $p0 OR COALESCE(s.name,'') LIKE $p0) GROUP BY i.medicine_id,m.name ORDER BY m.name COLLATE NOCASE",term);
+          '@.Trim()
+          $newTotals = @'
+          totals.DataSource=Db.Query("SELECT COALESCE(m.name,'صنف غير معروف') medicine,sum(i.quantity) total FROM purchase_items i LEFT JOIN purchases p ON p.id=i.purchase_id LEFT JOIN medicines m ON m.id=i.medicine_id LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE ($p0='كل السنوات' OR substr(p.purchased_at,1,4)=$p0) AND ($p1='كل الأشهر' OR substr(p.purchased_at,6,2)=$p1) AND (COALESCE(m.name,'') LIKE $p2 OR COALESCE(s.name,'') LIKE $p2) GROUP BY i.medicine_id,m.name ORDER BY m.name COLLATE NOCASE",f.year.Text,f.month.Text,term);
+          '@.Trim()
+          if (!$code.Contains($oldTotals)) { throw "Could not locate the expected totals query; no source changes were applied." }
+          $code = $code.Replace($oldTotals, $newTotals)
+
+          [System.IO.File]::WriteAllText($path, $code, [System.Text.UTF8Encoding]::new($false))
+          if (!$code.Contains("f.year.Text,f.month.Text,term")) { throw "History filter patch verification failed." }
+          Write-Host "Applied and verified isolated history fixes."
+
       - name: Set up .NET 8
         uses: actions/setup-dotnet@v4
         with:
@@ -47,7 +71,7 @@ jobs:
       - name: Upload Windows EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MoalemSoft-V3-Windows-x64
+          name: MoalemSoft-V3-Windows-x64-fixed-history
           path: publish/**
           if-no-files-found: error
           retention-days: 14
