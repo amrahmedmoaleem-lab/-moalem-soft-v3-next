@@ -26,8 +26,7 @@ jobs:
       - name: Extract original archive into isolated workspace
         shell: pwsh
         run: |
-          Expand-Archive -LiteralPath "input/v3-source-inspection-input.zip" -DestinationPath "outer" -Force
-          Expand-Archive -LiteralPath "outer/source-original.zip" -DestinationPath "source" -Force
+          Expand-Archive -LiteralPath "input/source-original.zip" -DestinationPath "source" -Force
           Get-ChildItem -Recurse "source" | Select-Object FullName, Length
 
       - name: Set up .NET 8
