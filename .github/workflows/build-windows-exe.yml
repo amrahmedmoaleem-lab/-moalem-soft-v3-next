@@ -1,0 +1,53 @@
+name: Build Moalem Soft V3 Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-windows-exe.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Download inspected source artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: v3-source-inspection-input
+          repository: ${{ github.repository }}
+          run-id: 52512496931
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: input
+
+      - name: Extract source into isolated workspace
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "input/source-original.zip" -DestinationPath "source" -Force
+          if (!(Test-Path "source/moalem_soft_windows/MoalemSoft.csproj")) {
+            throw "MoalemSoft.csproj was not found in the expected source folder."
+          }
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore dependencies
+        working-directory: source/moalem_soft_windows
+        run: dotnet restore .\MoalemSoft.csproj
+
+      - name: Publish self-contained Windows x64 EXE
+        working-directory: source/moalem_soft_windows
+        run: dotnet publish .\MoalemSoft.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output ..\..\publish
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoalemSoft-V3-Windows-x64
+          path: publish/**
+          if-no-files-found: error
+          retention-days: 14
