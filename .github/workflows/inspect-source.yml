@@ -1,0 +1,42 @@
+name: Inspect V3 source archive
+
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive from original repository
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            "https://raw.githubusercontent.com/amrahmedmoaleem-lab/moalem-soft-v3-final/main/moalem-soft-v3-integrated-source.zip" \
+            -o source-original.zip
+          test -s source-original.zip
+          unzip -t source-original.zip
+      - name: Inventory archive without changing it
+        run: |
+          set -euo pipefail
+          unzip -Z1 source-original.zip | tee archive-files.txt
+          echo "---- Summary ----"
+          echo "File count: $(wc -l < archive-files.txt)"
+          echo "Archive bytes: $(stat -c%s source-original.zip)"
+          echo "---- Potentially sensitive filenames (names only) ----"
+          grep -Ei '(^|/)(\.env|secrets?|credentials?|password|token|license|database|backup|\.git)(/|$)|\.(db|sqlite|pem|key)$' archive-files.txt || true
+      - name: Upload untouched archive and inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-source-inspection-input
+          path: |
+            source-original.zip
+            archive-files.txt
+          if-no-files-found: error
+          retention-days: 3
